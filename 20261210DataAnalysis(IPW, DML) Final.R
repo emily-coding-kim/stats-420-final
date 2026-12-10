@@ -1,6 +1,6 @@
 library(data.table)
 library(xgboost)
-
+setwd("/Users/angeliquerubio/Desktop/STATS 420")
 # load in data (output of the analysis-data cleaning script)
 analysis <- readRDS("Clean Fingerhut Data 20261210/analysis_data.rds")
 set.seed(2026)
@@ -194,7 +194,7 @@ cf_aipw <- function(d, X, Y, Z, K = 5) {
   )
 }
 
-K_FOLDS <- 2
+K_FOLDS <- 5
 dml <- cf_aipw(analysis, X, Y, Z, K = K_FOLDS)
 ci_dml <- c(dml$ate - 1.96 * dml$sd, dml$ate + 1.96 * dml$sd)
 report_estimate(dml$ate, ci_dml)
@@ -203,8 +203,6 @@ report_estimate(dml$ate, ci_dml)
 # =============================================================================
 # SAVE RESULTS FOR THE TABLE SCRIPTS (table2_results.R, table3_assumptions.R)
 # =============================================================================
-dir.create("output", showWarnings = FALSE)
-
 # ---- All estimates -----------------------------------------------------------
 estimates <- data.table(
   method   = c("TV (naive)", "IPW", "Outcome regression (xgb)", "Logistic GLM",
@@ -263,7 +261,8 @@ fwrite(balance, "Clean Fingerhut Data 20261210/dml_balance.csv")
 
 # ---- How well the nuisance models predict (held-out, cross-fitted) -----------
 auc <- function(p, lab) {
-  r <- rank(p); n1 <- sum(lab == 1); n0 <- sum(lab == 0)
+  r  <- rank(p)
+  n1 <- as.numeric(sum(lab == 1)); n0 <- as.numeric(sum(lab == 0))   # numeric: avoids integer overflow
   (sum(r[lab == 1]) - n1 * (n1 + 1) / 2) / (n1 * n0)
 }
 logloss <- function(p, lab) {

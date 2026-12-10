@@ -17,7 +17,7 @@
 #   Outcome    : order shipped within Y_FROM_APPROVAL days of approval
 #
 # Confounders:
-#   1. Promotion before applying   promo_before_apply (0/1)
+#   1. Promotion before applying   promo_before_approval (0/1)
 #   2. Method of contact           contact_<event>: count of each event type in
 #                                  the Discover / Prospecting stages
 #   3. Time (seasonality)          month (1-12); see TIME_ADJUST
@@ -105,18 +105,20 @@ stopifnot(all(key$follow_end > key$window_end))            # window must fit ins
 # =============================================================================
 # 2. ELIGIBILITY (logged for the flowchart)
 # =============================================================================
-elig_log <- data.table(step = "Approved customers", n = nrow(key))
+n_events <- function() nrow(ev[jid %in% key$jid])      # events in the remaining journeys
+elig_log <- data.table(step = "Approved customers", n = nrow(key), events = n_events())
 
 key <- key[is.na(purch_time) | purch_time > t0]
-elig_log <- rbind(elig_log, data.table(step = "No first purchase by time zero", n = nrow(key)))
+elig_log <- rbind(elig_log, data.table(step = "No first purchase by time zero",
+                                       n = nrow(key), events = n_events()))
 
 key <- key[is.na(ship_time) | ship_time > t0]
-elig_log <- rbind(elig_log, data.table(step = "Not shipped by time zero", n = nrow(key)))
+elig_log <- rbind(elig_log, data.table(step = "Not shipped by time zero",
+                                       n = nrow(key), events = n_events()))
 
 key <- key[follow_end <= data_end]
-elig_log <- rbind(elig_log, data.table(step = "Full follow-up observed", n = nrow(key)))
-elig_log
-
+elig_log <- rbind(elig_log, data.table(step = "Full follow-up observed",
+                                       n = nrow(key), events = n_events()))
 # =============================================================================
 # 3. TREATMENT (D) AND OUTCOME (Y)
 # =============================================================================
@@ -130,6 +132,9 @@ key[, D := as.integer(jid %in% treated_ids)]
 key[, Y := as.integer(!is.na(ship_time) & ship_time <= follow_end)]
 
 mean(key$D)                                   # treated share
+# Customers and events by treatment group (for the flowchart)
+treat_counts <- merge(ev[jid %in% key$jid, .N, by = jid], key[, .(jid, D)], by = "jid")[
+  , .(customers = .N, events = sum(N)), by = D]
 # Untreated customers who bought inside the window (leftover fast-buyer bias)
 mean(key$D == 0 & !is.na(key$purch_time) & key$purch_time <= key$window_end)
 
@@ -145,14 +150,17 @@ t0_ties <- ev_t0[event_timestamp == t0, .N, by = event_name][order(-N)]
 t0_ties                                       # events at exactly time zero
 rm(ev_t0)
 
-analysis <- key[, .(jid, D, Y, t0, apply_time)]
-analysis[!is.na(apply_time) & apply_time >= t0, apply_time := NA]   # no future info
+analysis <- key[, .(jid, D, Y, t0, appr_time)]
 
-# ---- 1. Promotion before applying -------------------------------------------
+# ---- 1. Promotion before approval --------------------------------------------
+# Milestone 1 in this data is the approval itself (application_web_approved /
+# application_phone_approved), so prior promotions are measured against the
+# approval time. Approval is always before time zero.
 pr <- merge(ev[event_name == PROMO, .(jid, promo_time = event_timestamp)],
-            analysis[, .(jid, apply_time)], by = "jid")
-promo_before_apply_ids <- pr[!is.na(apply_time) & promo_time < apply_time, unique(jid)]
-analysis[, promo_before_apply := as.integer(jid %in% promo_before_apply_ids)]
+            analysis[, .(jid, appr_time)], by = "jid")
+promo_before_approval_ids <- pr[promo_time < appr_time, unique(jid)]
+analysis[, promo_before_approval := as.integer(jid %in% promo_before_approval_ids)]
+mean(analysis$promo_before_approval)          # share promoted before approval (should be > 0)
 
 # Helper: count each event type (one column per event)
 count_events <- function(rows, prefix) {
@@ -192,7 +200,7 @@ if (TIME_ADJUST %in% c("month", "month_year")) analysis[, month := as.integer(fo
 if (TIME_ADJUST == "month_year") analysis[, year := as.integer(format(t0, "%Y"))]
 if (TIME_ADJUST == "time_days")  analysis[, time_days := as.numeric(as.Date(t0) - as.Date("2021-01-01"))]
 
-analysis[, c("t0", "apply_time") := NULL]
+analysis[, c("t0", "appr_time") := NULL]
 
 # Which event types ended up in the contact columns, and the final columns
 print(grep("^contact_", names(analysis), value = TRUE))
@@ -211,7 +219,7 @@ analysis[, .(n = .N, share_shipped = mean(Y)), by = D]
 saveRDS(analysis, "Clean Fingerhut Data 20261210/analysis_data.rds")
 fwrite(analysis,  "Clean Fingerhut Data 20261210/analysis_data.csv")
 fwrite(elig_log,  "Clean Fingerhut Data 20261210/eligibility_counts.csv")
-
+fwrite(treat_counts, "Clean Fingerhut Data 20261210/treatment_counts.csv")
 # Key dates per customer and design checks (used by the figure scripts)
 saveRDS(key[, .(jid, appr_time, t0, window_end, follow_end, purch_time, ship_time, D, Y)],
         "Clean Fingerhut Data 20261210/analysis_key.rds")

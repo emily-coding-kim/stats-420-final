@@ -22,7 +22,8 @@ S      <- readRDS("Clean Fingerhut Data 20261210/design_checks.rds")$settings
 flow <- data.table(label     = c(flow01$box[1], rep("Remaining", nrow(flow01) - 1)),
                    reason    = flow01$reason,
                    records   = flow01$records,
-                   customers = flow01$customers)
+                   customers = flow01$customers,
+                   journeys  = flow01$journeys)
 flow[nrow(flow), label := "Cleaned, approved customers (one journey each)"]
 
 elig_reasons <- c(
@@ -31,16 +32,21 @@ elig_reasons <- c(
   "Full follow-up observed"        = paste0("Fewer than ", S$Y_FROM_APPROVAL,
                                             " days of follow-up before the data end"))
 for (i in 2:nrow(elig)) {
+  # after cleaning each customer has exactly one journey, so journeys = customers
   flow <- rbind(flow, data.table(label = "Remaining", reason = elig_reasons[[elig$step[i]]],
-                                 records = NA, customers = elig$n[i]))
+                                 records = elig$events[i], customers = elig$n[i],
+                                 journeys = elig$n[i]))
 }
 flow[nrow(flow), label := "Analytic sample"]
-flow[, `:=`(excluded = shift(customers) - customers, excluded_records = shift(records) - records)]
+flow[, `:=`(excluded = shift(customers) - customers, excluded_records = shift(records) - records,
+            excluded_journeys = shift(journeys) - journeys)]
 fwrite(flow, "paper/fig1_flowchart_counts.csv")             # all steps, for the appendix
 
 # Steps that excluded nobody are left out of the figure
-flow <- flow[is.na(excluded) | excluded > 0 | (!is.na(excluded_records) & excluded_records > 0)]
-flow[, `:=`(excluded = shift(customers) - customers, excluded_records = shift(records) - records)]
+flow <- flow[is.na(excluded) | excluded > 0 | excluded_journeys > 0 |
+               (!is.na(excluded_records) & excluded_records > 0)]
+flow[, `:=`(excluded = shift(customers) - customers, excluded_records = shift(records) - records,
+            excluded_journeys = shift(journeys) - journeys)]
 
 # ---- Draw ---------------------------------------------------------------------
 k <- nrow(flow)
@@ -50,14 +56,16 @@ for (i in 1:k) {
   y <- k - i + 0.5
   rect(0.03, y - 0.27, 0.50, y + 0.27, col = "grey95")
   text(0.265, y, cex = 0.72,
-       paste0(flow$label[i], "\n", fmt_n(flow$customers[i]), " customers",
+       paste0(flow$label[i], "\n", fmt_n(flow$customers[i]), " customers | ",
+              fmt_n(flow$journeys[i]), " journeys",
               ifelse(is.na(flow$records[i]), "", paste0(" | ", fmt_n(flow$records[i]), " events"))))
   if (i > 1) {
     arrows(0.265, y + 0.73, 0.265, y + 0.27, length = 0.07)
     y_ex <- y + 0.5
     rect(0.56, y_ex - 0.2, 0.98, y_ex + 0.2)
     text(0.77, y_ex, cex = 0.62,
-         paste0("Excluded: ", flow$reason[i], "\n", fmt_n(flow$excluded[i]), " customers",
+         paste0("Excluded: ", flow$reason[i], "\n", fmt_n(flow$excluded[i]), " customers | ",
+                fmt_n(flow$excluded_journeys[i]), " journeys",
                 ifelse(is.na(flow$excluded_records[i]), "",
                        paste0(" | ", fmt_n(flow$excluded_records[i]), " events"))))
     arrows(0.265, y_ex, 0.56, y_ex, length = 0.07)
@@ -65,7 +73,9 @@ for (i in 1:k) {
 }
 arrows(0.265, 0.23, 0.12, -0.45, length = 0.07); arrows(0.265, 0.23, 0.41, -0.45, length = 0.07)
 rect(0.01, -0.85, 0.23, -0.45, col = "grey95"); rect(0.30, -0.85, 0.52, -0.45, col = "grey95")
-text(0.12, -0.65, paste0("Promoted in window\n", fmt_n(sum(an$D))), cex = 0.68)
-text(0.41, -0.65, paste0("Not promoted\n", fmt_n(sum(an$D == 0))), cex = 0.68)
+text(0.12, -0.65, paste0("Promoted in window\n", fmt_n(tc[D == 1, customers]), " customers | ",
+                         fmt_n(tc[D == 1, events]), " events"), cex = 0.62)
+text(0.41, -0.65, paste0("Not promoted\n", fmt_n(tc[D == 0, customers]), " customers | ",
+                         fmt_n(tc[D == 0, events]), " events"), cex = 0.62)
 invisible(dev.off())
 cat("Saved paper/fig1_flowchart.png\n")

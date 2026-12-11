@@ -7,10 +7,10 @@
 # =============================================================================
 library(data.table)
 library(flextable)
-dir.create("paper", showWarnings = FALSE)
+source("00 Load Data.R")   # paths and data loaders
 
-an <- readRDS("Clean Fingerhut Data 20261210/analysis_data.rds")
-Y_DAYS <- readRDS("Clean Fingerhut Data 20261210/design_checks.rds")$settings$Y_FROM_APPROVAL
+an <- get_clean("analysis", "analysis_data.rds")
+Y_DAYS <- readRDS(file.path(OUT_DIR, "design_checks.rds"))$settings$Y_FROM_APPROVAL
 
 # ---- Readable labels ---------------------------------------------------------
 label_of <- function(v) {
@@ -64,7 +64,7 @@ if ("month" %in% names(an)) {
 tab <- rbind(tab, row_for(an$Y, paste0("Order shipped within ", Y_DAYS, " days (unadjusted)"),
                           "Outcome", binary = TRUE))
 
-fwrite(tab, "paper/table1_sample.csv")
+fwrite(tab, file.path(PAPER_DIR, "table1_sample.csv"))
 
 # ---- Word table ----------------------------------------------------------------
 n1 <- format(sum(an$D == 1), big.mark = ","); n0 <- format(sum(an$D == 0), big.mark = ",")
@@ -89,5 +89,5 @@ ft <- font(ft, fontname = "Times New Roman", part = "all")
 ft <- fontsize(ft, size = 10, part = "all")
 ft <- align(ft, j = c("overall", "promoted", "not_promoted", "smd"), align = "center", part = "all")
 ft <- autofit(ft)
-save_as_docx(ft, path = "paper/table1_sample.docx")
+save_as_docx(ft, path = file.path(PAPER_DIR, "table1_sample.docx"))
 cat("Saved paper/table1_sample.docx\n")

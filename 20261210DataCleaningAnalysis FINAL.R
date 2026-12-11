@@ -32,6 +32,7 @@
 # =============================================================================
 
 library(data.table)
+source("00 Load Data.R")   # paths and data loaders
 
 # ---- Settings ---------------------------------------------------------------
 D_DAYS          <- 0    # days after approval before the clock starts (time zero)
@@ -52,12 +53,13 @@ APPROVED_EVENTS <- c("application_phone_approved", "application_web_approved")  
 APPLY_MS        <- 1                           # milestone number of "apply for credit"
 PURCHASE_MS     <- 2                           # milestone number of "first purchase"
 
-ev       <- readRDS("Clean Fingerhut Data 20261210/events_clean.rds")
+# Most recent cleaned events (df_clean). Not edited in place: the first change is a merge.
+ev <- get_clean("df_clean", "events_clean.rds", copy = FALSE)
 
 # =============================================================================
 # 0. ADD STAGE AND MILESTONE FROM THE DATA DICTIONARY
 # =============================================================================
-dict <- fread("event-definitions.csv")
+dict <- fread(DICT_PATH)
 setnames(dict, old = c("event_definition_id", "milestone_number"),
          new = c("ed_id", "milestone"))
 dict <- unique(dict[, .(ed_id, stage, milestone)])
@@ -216,16 +218,14 @@ analysis[, .(n = .N, share_shipped = mean(Y)), by = D]
 # =============================================================================
 # 6. SAVE
 # =============================================================================
-saveRDS(analysis, "Clean Fingerhut Data 20261210/analysis_data.rds")
-fwrite(analysis,  "Clean Fingerhut Data 20261210/analysis_data.csv")
-fwrite(elig_log,  "Clean Fingerhut Data 20261210/eligibility_counts.csv")
-fwrite(treat_counts, "Clean Fingerhut Data 20261210/treatment_counts.csv")
+saveRDS(analysis, file.path(OUT_DIR, "analysis_data.rds"))
+fwrite(analysis, file.path(OUT_DIR, "analysis_data.csv"))
+fwrite(elig_log, file.path(OUT_DIR, "eligibility_counts.csv"))
+fwrite(treat_counts, file.path(OUT_DIR, "treatment_counts.csv"))
 # Key dates per customer and design checks (used by the figure scripts)
-saveRDS(key[, .(jid, appr_time, t0, window_end, follow_end, purch_time, ship_time, D, Y)],
-        "Clean Fingerhut Data 20261210/analysis_key.rds")
+saveRDS(key[, .(jid, appr_time, t0, window_end, follow_end, purch_time, ship_time, D, Y)], file.path(OUT_DIR, "analysis_key.rds"))
 saveRDS(list(t0_ties  = t0_ties,
              data_end = data_end,
              settings = list(D_DAYS = D_DAYS, X_DAYS = X_DAYS,
-                             Y_FROM_APPROVAL = Y_FROM_APPROVAL, TIME_ADJUST = TIME_ADJUST)),
-        "Clean Fingerhut Data 20261210/design_checks.rds")
+                             Y_FROM_APPROVAL = Y_FROM_APPROVAL, TIME_ADJUST = TIME_ADJUST)), file.path(OUT_DIR, "design_checks.rds"))
 cat("Saved Clean Fingerhut Data 20261210/analysis_data.rds, eligibility_counts.csv, analysis_key.rds, design_checks.rds\n")

@@ -5,12 +5,12 @@
 # Writes: paper/fig4_promotions_time.png, paper/fig4_burst_days.csv
 # =============================================================================
 library(data.table)
-dir.create("paper", showWarnings = FALSE)
+source("00 Load Data.R")   # paths and data loaders
 PROMO           <- "promotion_created"
 BLAST_THRESHOLD <- 0.85   # a day is a burst if at least this share of active journeys is promoted
 
-ev       <- readRDS("Clean Fingerhut Data 20261210/events_clean.rds")
-journeys <- readRDS("Clean Fingerhut Data 20261210/journeys.rds")
+ev       <- get_clean("df_clean", "events_clean.rds", copy = FALSE)   # read only
+journeys <- get_clean("journeys_clean", "journeys.rds")
 
 # Journeys promoted per day
 promo_daily <- unique(ev[event_name == PROMO, .(account_id, date = as.Date(event_timestamp))])[
@@ -28,9 +28,9 @@ days[, share_promoted := ifelse(n_active > 0, n_promoted / n_active, NA)]
 
 bursts <- days[share_promoted >= BLAST_THRESHOLD, .(date, n_active, n_promoted, share_promoted)]
 print(bursts)
-fwrite(bursts, "paper/fig4_burst_days.csv")
+fwrite(bursts, file.path(PAPER_DIR, "fig4_burst_days.csv"))
 
-png("paper/fig4_promotions_time.png", width = 1700, height = 700, res = 160)
+png(file.path(PAPER_DIR, "fig4_promotions_time.png"), width = 1700, height = 700, res = 160)
 par(mar = c(4, 4.2, 1, 1))
 plot(days$date, days$share_promoted, type = "l", col = "grey40", ylim = c(0, 1),
      xlab = "Date", ylab = "Share of active journeys promoted")

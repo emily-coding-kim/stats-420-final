@@ -1,9 +1,10 @@
 library(data.table)
 
-setwd("/Users/angeliquerubio/Desktop/STATS 420")
+source("00 Load Data.R")   # paths and data loaders
 
-ev       <- readRDS("Clean Fingerhut Data/events_clean.rds")
-journeys <- readRDS("Clean Fingerhut Data/journeys.rds")
+# Most recent cleaned data. ev is not edited in place before the merge below.
+ev       <- get_clean("df_clean", "events_clean.rds", copy = FALSE)
+journeys <- get_clean("journeys_clean", "journeys.rds")
 
 PROMO   <- "promotion_created"
 SHIPPED <- "order_shipped"
@@ -16,7 +17,7 @@ SHIPPED <- "order_shipped"
 #   milestone - a NUMBER giving the milestone's order in the journey (NA if the
 #               event is not a milestone)
 # The dictionary's placeholder journey ID column is not used.
-dict <- fread("event-definitions.csv")
+dict <- fread(DICT_PATH)
  setnames(dict, old = c("event_definition_id", "milestone_number"),
                 new = c("ed_id", "milestone"))
 
@@ -368,7 +369,7 @@ stage_summary <- stage_times[, .(
   p75                = quantile(days_to_ms, 0.75, na.rm = TRUE),
   p90                = quantile(days_to_ms, 0.90, na.rm = TRUE),
   share_same_day     = mean(days_to_ms < 1, na.rm = TRUE),
-  median_events      = median(n_events_before_ms, na.rm = TRUE),
+  median_events      = as.numeric(median(n_events_before_ms, na.rm = TRUE)),
   share_promo_before = mean(promo_in_stage)
 ), by = .(milestone, stage)]
 stage_summary[order(milestone)]
@@ -383,3 +384,173 @@ boxplot(days_to_ms ~ stage, data = stage_times[reached == TRUE],
 stage_times[reached == TRUE,
             .(n = .N, median_days = median(days_to_ms)),
             by = .(milestone, stage, promo_in_stage)][order(milestone, promo_in_stage)]
+
+# =============================================================================
+# 9-12. FROM final_EDA.R (Emily's exploratory analysis), ON THE CLEANED DATA
+# =============================================================================
+# Sections 4, 5, 7 and 8 of final_EDA.R, which explored the RAW data. Here they
+# run on the cleaned data (duplicates removed, first journey per customer,
+# approved customers only), so each customer has exactly one journey (jid) and
+# customer-level and journey-level counts are the same.
+# Comments marked "raw:" give the result on the raw data for comparison; the
+# cleaned numbers will differ.
+# Elsewhere: the raw-only checks (ID structure, inactivity gaps, declines) are
+# in Part A of 20261210DataCleaning FINAL.R; approval-to-order and
+# approval-to-promotion timing is in 1209DataExploration(time between milestones).R.
+
+# Event IDs (match on ed_id: names in the data differ from event-definitions.csv)
+ED_PROMO     <- 1                            # promotion_created
+ED_CLICK     <- 2                            # campaign_click
+ED_SHIPPED   <- 28                           # order_shipped
+ED_APPROVED  <- c(12, 15)                    # application web / phone approved
+ED_APP_STEPS <- c(13, 16, 14, 17, 3, 19)     # declined, pending, web_submit, web_view
+ED_SEVEN     <- c(2, 9, 10, 22, 23, 20, 21)  # Discover events + catalog email / mail
+ED_CAT_EMAIL <- 20                           # catalog_(email)_(experian)
+ED_CAT_MAIL  <- 21                           # catalog_(mail)
+
+setorder(ev, jid, step)                      # journey order (step = 1..N after cleaning)
+N_JOUR <- uniqueN(ev$jid)                    # journeys = customers after cleaning
+
+# One row per journey with the flags used in sections 9, 10 and 12
+J <- ev[, .(seven        = any(ed_id %in% ED_SEVEN),
+            promo        = any(ed_id == ED_PROMO),
+            email        = any(ed_id == ED_CAT_EMAIL),
+            mail         = any(ed_id == ED_CAT_MAIL),
+            click        = any(ed_id == ED_CLICK),
+            appr         = any(ed_id %in% ED_APPROVED),
+            shipped      = any(ed_id == ED_SHIPPED),
+            last_shipped = ed_id[.N] == ED_SHIPPED,
+            n_promo      = sum(ed_id == ED_PROMO)), by = jid]
+
+# =============================================================================
+# 9. CONTACT EVENTS: catalogs, Discover events, promotions
+# =============================================================================
+# ---- 9a. Catalog email (Experian) / catalog mail ----------------------------
+J[, .(group = c("email", "mail", "both", "email only", "mail only", "either"),
+      n     = c(sum(email), sum(mail), sum(email & mail),
+                sum(email & !mail), sum(mail & !email), sum(email | mail)))][
+  , pct := round(100 * n / N_JOUR, 2)][]
+# raw: either = 42.5% of journeys (44.1% of customers); email only is rare (580)
+
+# ---- 9b. The 7 Discover + catalog events ------------------------------------
+J[, .(journeys_with_any = sum(seven), pct = round(100 * mean(seven), 2))]
+ev[ed_id %in% ED_SEVEN, .(journeys = uniqueN(jid), rows = .N), by = event_name][
+  , pct_journeys := round(100 * journeys / N_JOUR, 2)][order(-journeys)]
+# raw: 1,319,313 journeys (76%) had at least one
+
+# ---- 9c. promotion_created reach --------------------------------------------
+J[, .(journeys_promoted = sum(promo), pct = round(100 * mean(promo), 2))]
+summary(J[promo == TRUE, n_promo])           # promotions per promoted journey
+# raw: 1,307,962 journeys promoted, median 5 promotions each
+
+# ---- 9d. Overlap: the 7 events x promotion_created --------------------------
+J[, table(seven, promo)]
+J[seven == TRUE, mean(promo)]                # share of journeys with any of the 7 that were promoted
+# raw: ~81%
+
+# Journeys with any of the 7 but no promotion: which events did they have?
+no_promo <- J[seven & !promo, jid]
+np <- ev[jid %in% no_promo & ed_id %in% ED_SEVEN]
+np[, .(journeys = uniqueN(jid)), by = event_name][
+  , pct := round(100 * journeys / length(no_promo), 2)][order(-journeys)]
+np[, .(combo = paste(sort(unique(event_name)), collapse = " + ")), by = jid][
+  , .N, by = combo][, pct := round(100 * N / length(no_promo), 2)][order(-N)]
+# raw: 79% campaign_click only; catalog mail only 7% (vs 57% overall)
+rm(no_promo, np)
+
+# =============================================================================
+# 10. PROMOTIONS VS THE FIRST APPROVAL
+# =============================================================================
+# Step of the first approval and the first promotion in each journey
+J[ev[, .(first_appr_step  = { s <- step[ed_id %in% ED_APPROVED]; if (length(s)) min(s) else NA_integer_ },
+         first_promo_step = { s <- step[ed_id == ED_PROMO];      if (length(s)) min(s) else NA_integer_ }),
+     by = jid],
+  on = "jid", `:=`(first_appr_step = i.first_appr_step, first_promo_step = i.first_promo_step)]
+# Number of promotions before the first approval
+J[merge(ev[ed_id == ED_PROMO, .(jid, step)], J[, .(jid, first_appr_step)], by = "jid")[
+    step < first_appr_step, .N, by = jid], on = "jid", n_promo_before := i.N]
+J[is.na(n_promo_before), n_promo_before := 0L]
+J[, promo_before_appr := !is.na(first_promo_step) & !is.na(first_appr_step) &
+    first_promo_step < first_appr_step]
+
+J[, .(journeys = .N, with_approval = sum(appr), approval_and_promo = sum(appr & promo),
+      promo_before_approval = sum(promo_before_appr), promo_no_approval = sum(promo & !appr))]
+# raw: 94,351 journeys promoted before the first approval. After cleaning every
+#      journey is approved, so promo_no_approval should be 0.
+summary(J[n_promo_before > 0, n_promo_before])   # promotions before approval, among those with any
+
+# Application declined / pending / submit / view events in a group of journeys
+# (before_approval = TRUE: only those before the journey's first approval)
+app_breakdown <- function(jids, before_approval = FALSE) {
+  d <- merge(ev[jid %in% jids & ed_id %in% ED_APP_STEPS, .(jid, step, event_name)],
+             J[, .(jid, first_appr_step)], by = "jid")
+  if (before_approval) d <- d[step < first_appr_step]
+  out <- d[, .(journeys = uniqueN(jid)), by = event_name][order(-journeys)]
+  rbind(out, data.table(event_name = c("ANY of these", "NONE of these"),
+                        journeys   = c(uniqueN(d$jid), length(jids) - uniqueN(d$jid))))[
+    , pct := round(100 * journeys / length(jids), 2)][]
+}
+app_breakdown(J[promo_before_appr == TRUE, jid])                          # raw: 73.7% have any
+app_breakdown(J[promo_before_appr == TRUE, jid], before_approval = TRUE)  # raw: 66.9% before approval
+
+# Were those pre-approval application events before or after the first promotion?
+pre_appr <- merge(ev[jid %in% J[promo_before_appr == TRUE, jid] & ed_id %in% ED_APP_STEPS,
+                     .(jid, step, event_name)],
+                  J[, .(jid, first_appr_step, first_promo_step)], by = "jid")[step < first_appr_step]
+pre_appr[, before_promo := step < first_promo_step]
+pre_appr[, .(n_before = sum(before_promo), n_after = sum(!before_promo)), by = jid][
+  , timing := fifelse(n_after == 0, "all before promo",
+                      fifelse(n_before == 0, "all after promo", "mixed"))][
+  , .N, by = timing][, pct := round(100 * N / sum(N), 2)][]
+pre_appr[, .(journeys = uniqueN(jid), any_before_promo = uniqueN(jid[before_promo]),
+             any_after_promo = uniqueN(jid[!before_promo])), by = event_name][order(-journeys)]
+# raw: 69% all after the promotion -> typical order is promotion -> application -> approval
+rm(pre_appr)
+
+# =============================================================================
+# 11. THE TYPICAL JOURNEY
+# =============================================================================
+# Journey duration (days)
+summary(ev[, as.numeric(difftime(max(event_timestamp), min(event_timestamp), units = "days")),
+           by = jid]$V1)
+
+# First and last events
+ev[step == 1, .N, by = event_name][, pct := round(100 * N / N_JOUR, 1)][order(-N)]
+ev[ev[, .I[.N], by = jid]$V1, .N, by = event_name][, pct := round(100 * N / N_JOUR, 1)][order(-N)]
+
+# Share of journeys with each event, and its median relative position
+# (0 = journey start, 1 = journey end); events in at least 1% of journeys
+ev[, .(event_name, stage, rel_pos = if (.N > 1) (step - 1) / (.N - 1) else 0), by = jid][
+  , .(journeys = uniqueN(jid), med_rel_pos = round(median(rel_pos), 2)), by = .(stage, event_name)][
+  , pct_journeys := round(100 * journeys / N_JOUR, 1)][pct_journeys >= 1][order(med_rel_pos)]
+
+# Milestones: share reaching each, highest reached, most common orders
+# (section 7 above looks at order and timing in more detail)
+ms_first <- ev[!is.na(milestone), .(step = min(step)), by = .(jid, milestone)]
+ms_first[, .(journeys = .N, pct = round(100 * .N / N_JOUR, 1)), by = milestone][order(milestone)]
+ms_first[, .(max_milestone = max(milestone)), by = jid][
+  , .N, by = max_milestone][, pct := round(100 * N / N_JOUR, 1)][order(max_milestone)]
+ms_first[order(jid, step), .(seq = paste(milestone, collapse = ">")), by = jid][
+  , .N, by = seq][order(-N)][1:10]
+# raw: 74.5% stop at milestone 1 (approval); 18.6% reach 6 (shipped); 2-4 in any order
+rm(ms_first)
+
+# Order in which stages first appear (ignoring promotions and Prospecting).
+# As in final_EDA.R, campaignemail_clicked counts as Discover here.
+ev[, .(jid, step, stage2 = fifelse(event_name == "campaignemail_clicked", "Discover", stage))][
+  !stage2 %in% c("promotion", "Prospecting"), .(step = min(step)), by = .(jid, stage2)][
+  order(jid, step), .(seq = paste(stage2, collapse = " > ")), by = jid][
+  , .N, by = seq][, pct := round(100 * N / N_JOUR, 2)][order(-N)][1:12]
+# raw: top path Discover > Apply for Credit > First Purchase (19.4%)
+
+# =============================================================================
+# 12. campaign_click VS promotion_created VS order_shipped
+# =============================================================================
+J[click == TRUE, .(journeys = .N, with_promo = sum(promo), without_promo = sum(!promo),
+                   shipped_anywhere = sum(shipped), ends_in_shipped = sum(last_shipped))]
+J[, .(journeys = .N, pct_shipped = round(100 * mean(shipped), 2)), by = .(click, promo)][
+  order(-click, -promo)]
+# raw: 238,186 click journeys had no promotion; 17.9% of click journeys shipped
+#      (vs 19.5% without). Promoted journeys ship less, likely because promotions
+#      pile up in journeys that stall after approval (reverse causation), which is
+#      why the analysis counts promotions only in a fixed window after approval.

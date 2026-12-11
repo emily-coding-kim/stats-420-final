@@ -7,11 +7,12 @@ PROMO   <- "promotion_created"
 # Event(s) that mean the customer was APPROVED for credit.
 APPROVED_EVENTS <- c("application_phone_approved", "application_web_approved")
 
-setwd("/Users/angeliquerubio/Desktop/STATS 420") # read in data
-#Read in data
-ev <- fread("/Users/angeliquerubio/Desktop/STATS 420/export.csv")
+# Read in data (raw_data is read once per session by "00 Load Data.R")
+source("00 Load Data.R")   # paths and data loaders
 
-ev[, event_timestamp := as.POSIXct(event_timestamp, tz = "UTC")]
+# Work on a copy: data.table edits by reference, so this keeps raw_data
+# untouched and the cleaning can be rerun without reading the file again.
+ev <- copy(load_raw_data())
 
 # Remove stray whitespace in IDs stored as text
 if (is.character(ev$customer_id)) ev[, customer_id := trimws(customer_id)]
@@ -98,6 +99,126 @@ mean(secs %% 86400 == 0, na.rm = TRUE)  # share at exactly midnight (UTC)
 rm(secs)
 
 # =============================================================================
+# PART A (continued): RAW-DATA EDA FROM final_EDA.R
+# =============================================================================
+# Moved here from final_EDA.R (Emily's exploratory analysis). These checks are
+# about the RAW event log and are the reasons for the exclusions in Part B
+# (B3 shared accounts, B4 first journey only, B5 approved customers only). They
+# must run before cleaning: in the cleaned data every customer has one account
+# and is approved, so there would be nothing left to see.
+# Nothing is removed here; the helper columns are dropped at the end (A11).
+# Numbers in the comments are from the full raw file (64,911,906 rows).
+
+# Event IDs (match on ed_id: names in the data differ from event-definitions.csv)
+ED_APPROVED  <- c(12, 15)                    # application web / phone approved
+ED_DECLINED  <- c(13, 16)                    # application web / phone declined
+ED_APP_STEPS <- c(13, 16, 14, 17, 3, 19)     # declined, pending, web_submit, web_view
+ED_APPLY_ALL <- c(ED_APPROVED, ED_APP_STEPS) # all 8 "Apply for Credit" events
+
+# ---- A6. Event names vs the data dictionary ---------------------------------
+defs <- fread(DICT_PATH)
+setnames(defs, 1, "def_name")                # first header may carry a BOM
+setdiff(unique(ev$event_name), defs$def_name)          # names written differently in the data
+setdiff(unique(ev$ed_id), defs$event_definition_id)    # IDs missing from the dictionary
+# -> names differ by parentheses / hyphens, and ed_id 1 (promotion_created) and
+#    24 (campaignemail_clicked) are not in the dictionary: join on ed_id, not
+#    event_name (the analysis-data script adds these two by hand)
+
+# ---- A7. Journey key = (customer_id, account_id) ----------------------------
+# account_id alone is not unique (310 accounts are shared by 2 customers; B3
+# removes them), so the raw journey key is the pair.
+ev[, raw_jid := .GRP, by = .(customer_id, account_id)]
+uniqueN(ev$raw_jid)                          # 1,735,767 journeys (vs 1,735,457 account_ids)
+
+# Full rows for the accounts linked to more than one customer (to inspect them)
+acct_multi_cust <- ev[account_id %in% ev[, uniqueN(customer_id), by = account_id][V1 > 1, account_id]]
+setorder(acct_multi_cust, account_id, customer_id, event_timestamp)
+acct_multi_cust
+
+# Validate each journey: steps are exactly 1..N, exactly one step-1 row, and
+# step order = time order
+setorder(ev, raw_jid, journey_steps_until_end)
+ev[, .(ok      = min(journey_steps_until_end) == 1 & max(journey_steps_until_end) == .N &
+                 uniqueN(journey_steps_until_end) == .N,
+       n_step1 = sum(journey_steps_until_end == 1),
+       time_ok = !is.unsorted(event_timestamp)), by = raw_jid][
+  , .(steps_1_to_N = sum(ok), one_step1 = sum(n_step1 == 1),
+      time_ordered = sum(time_ok), journeys = .N)]
+# -> all 1,735,767 journeys pass all three checks
+
+# Journeys per customer, and events per journey
+ev[, .(n = uniqueN(raw_jid)), by = customer_id][, .(customers = .N), by = n][order(n)]
+summary(ev[, .N, by = raw_jid]$N)            # median 25, mean 37.4, max 3,299
+ev[customer_id == 705755561][order(event_timestamp)]   # example: a customer with 3 journeys
+
+# ---- A8. Do 60+ day inactivity gaps start a new account? --------------------
+# Gap to the customer's previous event (customer level, time order), and
+# whether that event is on a different account than the previous one.
+setorder(ev, customer_id, event_timestamp, account_id, journey_steps_until_end)
+ev[, `:=`(gap_days    = as.numeric(difftime(event_timestamp, shift(event_timestamp), units = "days")),
+          new_account = account_id != shift(account_id)), by = customer_id]
+
+gaps <- ev[!is.na(gap_days), .(gap_days, new_account, event_name)]
+gaps[, table(gap_60plus = gap_days >= 60, new_account)]
+summary(gaps[new_account == FALSE & gap_days >= 60, gap_days])   # long gaps within an account
+uniqueN(ev[new_account == FALSE & gap_days >= 60, raw_jid])       # journeys with such a gap
+summary(gaps[new_account == TRUE, gap_days])                     # gap at an account switch
+# -> 695,020 within-account 60+ day gaps vs 61,975 at account switches; 8,556
+#    switches happen after <60 days (median gap at a switch = 257 days).
+#    Inactivity does NOT define a new account; a new credit approval does.
+
+# Event that ends a 60+ day break: new account vs the same account continuing
+brk <- function(flag) gaps[gap_days >= 60 & new_account == flag, .N, by = event_name][
+  , pct := round(100 * N / sum(N), 2)][order(-N)]
+brk(TRUE)    # -> application_web_approved 31.7%, application_web_view 29.5%, campaign_click 16.3%
+brk(FALSE)   # -> promotion_created 64.0%, browse_products 16.9%, catalog/email ~10%
+
+# ---- A9. New accounts after a break that open with an approval --------------
+# Did these customers apply for credit in an earlier account?
+cases <- ev[new_account == TRUE & gap_days >= 60 & ed_id == 12,
+            .(customer_id, new_jid = raw_jid, new_start = event_timestamp)]
+prev <- unique(ev[cases, on = .(customer_id), allow.cartesian = TRUE, nomatch = 0][
+  raw_jid != new_jid & event_timestamp < new_start & ed_id %in% ED_APPLY_ALL,
+  .(customer_id, event_name)])
+n_cases <- uniqueN(cases$customer_id)
+c(customers = n_cases, with_prior_apply_event = uniqueN(prev$customer_id))
+prev[, .(customers = uniqueN(customer_id)), by = event_name][
+  , pct := round(100 * customers / n_cases, 2)][order(-customers)]
+# -> 19,657 of 19,658 had a prior application event, all of them a prior
+#    approval: later accounts are repeat journeys, so B4 keeps the first only
+
+# ---- A10. Declined applications ---------------------------------------------
+dec <- ev[ed_id %in% ED_DECLINED]
+c(customers = uniqueN(dec$customer_id), journeys = uniqueN(dec$raw_jid), rows = nrow(dec))
+# -> 39,269 customers (2.36%)
+dec[, .N, by = customer_id][, .(customers = .N), by = .(declines = pmin(N, 5))][order(declines)]  # 5 = 5+
+mean(unique(dec$customer_id) %in% ev[ed_id %in% ED_APPROVED, customer_id])  # also approved at some point
+# -> 99.9% of declined customers are approved at some point (B5 keeps approved customers)
+
+# ---- A10b. Journeys without an approval -------------------------------------
+appr_j <- ev[, .(promo = any(ed_id == 1), appr = any(ed_id %in% ED_APPROVED)), by = raw_jid]
+appr_j[, .(journeys = .N, pct_with_approval = round(100 * mean(appr), 2),
+           promo_no_approval = sum(promo & !appr))]
+# -> 99.96% of journeys contain an approval, so approval is not a useful
+#    outcome (order shipped is used instead); 100 journeys have promotions but
+#    no approval
+
+# Promoted journeys with no approval: which application events do they have?
+na_ids <- appr_j[promo & !appr, raw_jid]
+na_ev  <- ev[raw_jid %in% na_ids & ed_id %in% ED_APP_STEPS]
+rbind(na_ev[, .(journeys = uniqueN(raw_jid)), by = event_name][order(-journeys)],
+      data.table(event_name = c("ANY of these", "NONE of these"),
+                 journeys   = c(uniqueN(na_ev$raw_jid), length(na_ids) - uniqueN(na_ev$raw_jid))))[
+  , pct := round(100 * journeys / length(na_ids), 2)][]
+ev[raw_jid %in% na_ids & ed_id %in% c(7, 18, 28), .(journeys = uniqueN(raw_jid)), by = event_name]
+# -> 62% have none of these, and many have orders / shipments: the approval is
+#    probably missing from the data rather than never given
+
+# ---- A11. Remove the EDA helpers before cleaning ----------------------------
+ev[, c("raw_jid", "gap_days", "new_account") := NULL]
+rm(defs, acct_multi_cust, gaps, brk, cases, prev, n_cases, dec, appr_j, na_ids, na_ev)
+
+# =============================================================================
 # PART B: CLEANING AND EXCLUSIONS (each step is logged)
 # =============================================================================
 
@@ -146,7 +267,8 @@ log_step(ev, "Analytic sample", "Promotion after order shipped")
 setorder(ev, account_id, event_timestamp, journey_steps_until_end)
 ev[, step := seq_len(.N), by = account_id]
 ev[, journey_steps_until_end := NULL]
-ev_clean <- ev
+df_clean <- ev
+rm(ev)
 
 # =============================================================================
 # PART C: FLOWCHART
@@ -194,14 +316,14 @@ draw_flowchart <- function(flow, file) {
   dev.off()
 }
 
-draw_flowchart(flow, "Clean Fingerhut Data 20261210/flowchart.png")
-fwrite(flow, "Clean Fingerhut Data 20261210/flowchart_counts.csv")
+draw_flowchart(flow, file.path(OUT_DIR, "flowchart.png"))
+fwrite(flow, file.path(OUT_DIR, "flowchart_counts.csv"))
 
 # =============================================================================
 # PART D: JOURNEY-LEVEL OUTCOME TABLE
 # =============================================================================
-data_end <- max(ev_clean$event_timestamp) 
-journeys <- ev_clean[, .(customer_id  = customer_id[1],
+data_end <- max(df_clean$event_timestamp) 
+journeys_clean <- df_clean[, .(customer_id  = customer_id[1],
                          start        = min(event_timestamp),
                          end          = max(event_timestamp),
                          n_events     = .N,
@@ -209,14 +331,14 @@ journeys <- ev_clean[, .(customer_id  = customer_id[1],
                          n_promotions = sum(event_name == PROMO)),
                      by = account_id]
 
-journeys[, days_inactive := as.numeric(difftime(data_end, end, units = "days"))]
+journeys_clean[, days_inactive := as.numeric(difftime(data_end, end, units = "days"))]
 
-journeys[, outcome := "ongoing"]
-journeys[shipped == FALSE & days_inactive > 60, outcome := "unsuccessful"]
-journeys[shipped == TRUE, outcome := "successful"]
+journeys_clean[, outcome := "ongoing"]
+journeys_clean[shipped == FALSE & days_inactive > 60, outcome := "unsuccessful"]
+journeys_clean[shipped == TRUE, outcome := "successful"]
 
-table(journeys$outcome)
+table(journeys_clean$outcome)
 
 # ---- Save -------------------------------------------------------------------
-saveRDS(ev_clean, "Clean Fingerhut Data 20261210/events_clean.rds")
-saveRDS(journeys, "Clean Fingerhut Data 20261210/journeys.rds")
+saveRDS(df_clean, file.path(OUT_DIR, "events_clean.rds"))
+saveRDS(journeys_clean, file.path(OUT_DIR, "journeys.rds"))

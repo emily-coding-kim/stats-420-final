@@ -4,12 +4,11 @@
 # outcome window). Reads the settings used by 03_build_analysis_data.R.
 # Needs: paper/design_checks.rds   Writes: paper/fig2_design.png
 # =============================================================================
-setwd("/Users/angeliquerubio/Desktop/STATS 420")
-dir.create("paper", showWarnings = FALSE)
-S  <- readRDS("Clean Fingerhut Data 20261210/design_checks.rds")$settings
+source("00 Load Data.R")   # paths and data loaders
+S  <- readRDS(file.path(OUT_DIR, "design_checks.rds"))$settings
 dD <- S$D_DAYS; dX <- S$X_DAYS; dY <- S$Y_FROM_APPROVAL
 
-png("paper/fig2_design.png", width = 1700, height = 620, res = 160)
+png(file.path(PAPER_DIR, "fig2_design.png"), width = 1700, height = 620, res = 160)
 par(mar = c(3.2, 1, 1, 1))
 plot(NA, xlim = c(-12, dY + 3), ylim = c(0, 4), axes = FALSE, xlab = "", ylab = "")
 axis(1, at = unique(c(0, dD, dD + dX, dY)))

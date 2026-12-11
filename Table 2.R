@@ -7,11 +7,11 @@
 # =============================================================================
 library(data.table)
 library(flextable)
-dir.create("paper", showWarnings = FALSE)
+source("00 Load Data.R")   # paths and data loaders
 
-est <- fread("Clean Fingerhut Data 20261210/estimates.csv")
-dml <- fread("Clean Fingerhut Data 20261210/dml_summary.csv")
-Y_DAYS <- readRDS("Clean Fingerhut Data 20261210/design_checks.rds")$settings$Y_FROM_APPROVAL
+est <- fread(file.path(OUT_DIR, "estimates.csv"))
+dml <- fread(file.path(OUT_DIR, "dml_summary.csv"))
+Y_DAYS <- readRDS(file.path(OUT_DIR, "design_checks.rds"))$settings$Y_FROM_APPROVAL
 
 pp  <- function(v) ifelse(is.na(v), "", sprintf("%.2f", 100 * v))
 names_nice <- c("TV (naive)"               = "Unadjusted difference",
@@ -48,7 +48,7 @@ detail <- data.table(
   ci = "", interval = "")
 
 out <- rbind(tab, detail)
-fwrite(out, "paper/table2_results.csv")
+fwrite(out, file.path(PAPER_DIR, "table2_results.csv"))
 
 # ---- Word table ----------------------------------------------------------------
 ft <- flextable(as.data.frame(out))
@@ -70,5 +70,5 @@ ft <- font(ft, fontname = "Times New Roman", part = "all")
 ft <- fontsize(ft, size = 10, part = "all")
 ft <- align(ft, j = c("estimate", "ci", "interval"), align = "center", part = "all")
 ft <- autofit(ft)
-save_as_docx(ft, path = "paper/table2_results.docx")
+save_as_docx(ft, path = file.path(PAPER_DIR, "table2_results.docx"))
 cat("Saved paper/table2_results.docx\n")

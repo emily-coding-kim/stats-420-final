@@ -7,12 +7,12 @@
 # =============================================================================
 library(data.table)
 library(flextable)
-dir.create("paper", showWarnings = FALSE)
+source("00 Load Data.R")   # paths and data loaders
 
-est <- fread("Clean Fingerhut Data 20261210/estimates.csv")
-dml <- fread("Clean Fingerhut Data 20261210/dml_summary.csv")
-an     <- readRDS("Clean Fingerhut Data 20261210/analysis_data.rds")
-Y_DAYS <- readRDS("Clean Fingerhut Data 20261210/design_checks.rds")$settings$Y_FROM_APPROVAL
+est <- fread(file.path(OUT_DIR, "estimates.csv"))
+dml <- fread(file.path(OUT_DIR, "dml_summary.csv"))
+an     <- get_clean("analysis", "analysis_data.rds")
+Y_DAYS <- readRDS(file.path(OUT_DIR, "design_checks.rds"))$settings$Y_FROM_APPROVAL
 z      <- qnorm(0.975)
 
 # ---- Unadjusted difference: two-sample SE, computed from the data --------------
@@ -41,7 +41,7 @@ comparison <- rbind(
   row("Inverse probability weighting (IPW)", ipw$estimate, se_ipw, ci_ipw),
   row("Double machine learning (DML)", dml_est, dml_se, ci_dml)
 )
-fwrite(comparison, "paper/table3_results.csv")
+fwrite(comparison, file.path(PAPER_DIR, "table3_results.csv"))
 print(comparison)
 
 # ---- Word table -------------------------------------------------------------------
@@ -63,5 +63,5 @@ ft <- font(ft, fontname = "Times New Roman", part = "all")
 ft <- fontsize(ft, size = 10, part = "all")
 ft <- align(ft, j = 2:6, align = "center", part = "all")
 ft <- autofit(ft)
-save_as_docx(ft, path = "paper/table3_results.docx")
+save_as_docx(ft, path = file.path(PAPER_DIR, "table3_results.docx"))
 cat("Saved paper/table3_results.docx\n")

@@ -8,15 +8,15 @@
 #        output/design_checks.rds        (03_build_analysis_data.R)
 # Writes: paper/fig1_flowchart.png, paper/fig1_flowchart_counts.csv
 # =============================================================================
-setwd("/Users/angeliquerubio/Desktop/STATS 420")
 library(data.table)
-dir.create("paper", showWarnings = FALSE)
+source("00 Load Data.R")   # paths and data loaders
 fmt_n <- function(v) format(v, big.mark = ",", scientific = FALSE, trim = TRUE)
 
-flow01 <- fread("Clean Fingerhut Data 20261210/flowchart_counts.csv")
-elig   <- fread("Clean Fingerhut Data 20261210/eligibility_counts.csv")
-an     <- readRDS("Clean Fingerhut Data 20261210/analysis_data.rds")
-S      <- readRDS("Clean Fingerhut Data 20261210/design_checks.rds")$settings
+flow01 <- fread(file.path(OUT_DIR, "flowchart_counts.csv"))
+elig   <- fread(file.path(OUT_DIR, "eligibility_counts.csv"))
+an     <- get_clean("analysis", "analysis_data.rds")
+S      <- readRDS(file.path(OUT_DIR, "design_checks.rds"))$settings
+tc     <- fread(file.path(OUT_DIR, "treatment_counts.csv"))       # customers/events by treatment group
 
 # ---- Combine cleaning steps (01) and eligibility steps (03) ------------------
 flow <- data.table(label     = c(flow01$box[1], rep("Remaining", nrow(flow01) - 1)),
@@ -40,7 +40,7 @@ for (i in 2:nrow(elig)) {
 flow[nrow(flow), label := "Analytic sample"]
 flow[, `:=`(excluded = shift(customers) - customers, excluded_records = shift(records) - records,
             excluded_journeys = shift(journeys) - journeys)]
-fwrite(flow, "paper/fig1_flowchart_counts.csv")             # all steps, for the appendix
+fwrite(flow, file.path(PAPER_DIR, "fig1_flowchart_counts.csv"))             # all steps, for the appendix
 
 # Steps that excluded nobody are left out of the figure
 flow <- flow[is.na(excluded) | excluded > 0 | excluded_journeys > 0 |
@@ -50,7 +50,7 @@ flow[, `:=`(excluded = shift(customers) - customers, excluded_records = shift(re
 
 # ---- Draw ---------------------------------------------------------------------
 k <- nrow(flow)
-png("paper/fig1_flowchart.png", width = 1700, height = 210 * (k + 1), res = 160)
+png(file.path(PAPER_DIR, "fig1_flowchart.png"), width = 1700, height = 210 * (k + 1), res = 160)
 par(mar = c(0, 0, 0, 0)); plot.new(); plot.window(xlim = c(0, 1), ylim = c(-0.9, k))
 for (i in 1:k) {
   y <- k - i + 0.5

@@ -13,15 +13,15 @@
 # =============================================================================
 library(data.table)
 library(flextable)
-dir.create("paper", showWarnings = FALSE)
+source("00 Load Data.R")   # paths and data loaders
 
-an     <- readRDS("Clean Fingerhut Data 20261210/analysis_data.rds")
-key    <- readRDS("Clean Fingerhut Data 20261210/analysis_key.rds")
-checks <- readRDS("Clean Fingerhut Data 20261210/design_checks.rds")
-dml    <- fread("Clean Fingerhut Data 20261210/dml_summary.csv")
-over   <- fread("Clean Fingerhut Data 20261210/dml_overlap.csv")
-bal    <- fread("Clean Fingerhut Data 20261210/dml_balance.csv")
-nuis   <- fread("Clean Fingerhut Data 20261210/dml_nuisance_performance.csv")
+an     <- get_clean("analysis", "analysis_data.rds")
+key    <- readRDS(file.path(OUT_DIR, "analysis_key.rds"))
+checks <- readRDS(file.path(OUT_DIR, "design_checks.rds"))
+dml    <- fread(file.path(OUT_DIR, "dml_summary.csv"))
+over   <- fread(file.path(OUT_DIR, "dml_overlap.csv"))
+bal    <- fread(file.path(OUT_DIR, "dml_balance.csv"))
+nuis   <- fread(file.path(OUT_DIR, "dml_nuisance_performance.csv"))
 
 # ---- Values --------------------------------------------------------------------
 APPROVED_EVENTS <- c("application_web_approved", "application_phone_approved")
@@ -90,7 +90,7 @@ tab <- data.table(
                  verdict(leak < 0.05),
                  "Argued", "Argued")
 )
-fwrite(tab, "paper/table2_assumptions.csv")
+fwrite(tab, file.path(PAPER_DIR, "table2_assumptions.csv"))
 
 # ---- Word table ----------------------------------------------------------------
 ft <- flextable(as.data.frame(tab))
@@ -108,5 +108,5 @@ ft <- fontsize(ft, size = 9, part = "all")
 ft <- valign(ft, valign = "top", part = "body")
 ft <- width(ft, j = c("assumption", "requires", "check", "result", "assessment"),
             width = c(1.3, 1.9, 1.9, 1.3, 1.0))
-save_as_docx(ft, path = "paper/table2_assumptions.docx")
+save_as_docx(ft, path = file.path(PAPER_DIR, "table2_assumptions.docx"))
 cat("Saved paper/table2_assumptions.docx\n")

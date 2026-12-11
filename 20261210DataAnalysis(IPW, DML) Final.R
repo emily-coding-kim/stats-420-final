@@ -1,8 +1,8 @@
 library(data.table)
 library(xgboost)
-setwd("/Users/angeliquerubio/Desktop/STATS 420")
+source("00 Load Data.R")   # paths and data loaders
 # load in data (output of the analysis-data cleaning script)
-analysis <- readRDS("Clean Fingerhut Data 20261210/analysis_data.rds")
+analysis <- get_clean("analysis", "analysis_data.rds", copy = FALSE)
 set.seed(2026)
 ######### Define primary outcome and exposure
 X <- "D"
@@ -213,7 +213,7 @@ estimates <- data.table(
 )
 # Keep only the methods you report (e.g. naive, IPW, DML):
 estimates <- estimates[method %in% c("TV (naive)", "IPW", "Cross-fitted AIPW (DML)")]
-fwrite(estimates, "Clean Fingerhut Data 20261210/estimates.csv")
+fwrite(estimates, file.path(OUT_DIR, "estimates.csv"))
 
 # ---- DML in detail: shipping rate with / without promotion ------------------
 psi1 <- dml$mu1 + x * (y - dml$mu1) / dml$pi
@@ -230,7 +230,7 @@ dml_summary <- data.table(
   folds = K_FOLDS, splits = 1, trimming = paste0("[", TRIM, ", ", 1 - TRIM, "]"),
   share_trimmed = share_trimmed
 )
-fwrite(dml_summary, "Clean Fingerhut Data 20261210/dml_summary.csv")
+fwrite(dml_summary, file.path(OUT_DIR, "dml_summary.csv"))
 
 # ---- Overlap: propensity percentiles by group --------------------------------
 overlap <- data.table(
@@ -239,7 +239,7 @@ overlap <- data.table(
   p50 = c(median(dml$pi[x == 1]),         median(dml$pi[x == 0])),
   p99 = c(quantile(dml$pi[x == 1], 0.99), quantile(dml$pi[x == 0], 0.99))
 )
-fwrite(overlap, "Clean Fingerhut Data 20261210/dml_overlap.csv")
+fwrite(overlap, file.path(OUT_DIR, "dml_overlap.csv"))
 
 # ---- Balance: standardized mean differences before / after weighting ---------
 zm <- as.matrix(z)
@@ -257,7 +257,7 @@ balance <- data.table(
   smd_before    = sapply(Z, function(v) smd(zm[, v], rep(1, length(x)))),
   smd_after     = sapply(Z, function(v) smd(zm[, v], w))
 )
-fwrite(balance, "Clean Fingerhut Data 20261210/dml_balance.csv")
+fwrite(balance, file.path(OUT_DIR, "dml_balance.csv"))
 
 # ---- How well the nuisance models predict (held-out, cross-fitted) -----------
 auc <- function(p, lab) {
@@ -277,11 +277,11 @@ nuisance <- data.table(
   logloss_baseline = c(logloss(rep(mean(x), length(x)), x),
                        logloss(rep(mean(y), length(y)), y))
 )
-fwrite(nuisance, "Clean Fingerhut Data 20261210/dml_nuisance_performance.csv")
+fwrite(nuisance, file.path(OUT_DIR, "dml_nuisance_performance.csv"))
 
 # ---- Per-customer predictions (for the E-value in table 3) --------------------
 pred <- copy(analysis)[, `:=`(pi_cf = dml$pi, mu1_cf = dml$mu1, mu0_cf = dml$mu0, psi = dml$sc)]
-saveRDS(pred, "Clean Fingerhut Data 20261210/analysis_with_predictions.rds")
+saveRDS(pred, file.path(OUT_DIR, "analysis_with_predictions.rds"))
 
 cat("Saved estimates.csv, dml_summary.csv, dml_overlap.csv, dml_balance.csv,",
     "dml_nuisance_performance.csv, analysis_with_predictions.rds in Clean Fingerhut Data 20261210/\n")

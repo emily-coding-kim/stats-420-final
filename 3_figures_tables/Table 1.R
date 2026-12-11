@@ -1,18 +1,12 @@
-# =============================================================================
-# table1_sample.R
 # Table 1: analytic sample by treatment group (promoted vs not promoted).
-# Needs : Clean Fingerhut Data 20261210/analysis_data.rds   (03_build_analysis_data.R)
-# Writes: paper/table1_sample.docx (Word) and paper/table1_sample.csv
-# Packages: data.table, flextable, officer
-# =============================================================================
 library(data.table)
 library(flextable)
-source("00 Load Data.R")   # paths and data loaders
+source("00 Load Data.R")
 
 an <- get_clean("analysis", "analysis_data.rds")
 Y_DAYS <- readRDS(file.path(OUT_DIR, "design_checks.rds"))$settings$Y_FROM_APPROVAL
 
-# ---- Readable labels ---------------------------------------------------------
+# Readable labels
 label_of <- function(v) {
   if (v == "promo_before_approval") return("Promotion before approval")
   if (v == "promo_before_apply")    return("Promotion before applying")
@@ -27,7 +21,7 @@ group_of <- function(v) {
   "Other"
 }
 
-# ---- One row per characteristic ----------------------------------------------
+# One row per characteristic
 smd <- function(a, b) {
   s <- sqrt((var(a) + var(b)) / 2)
   if (is.na(s) || s == 0) return(0)
@@ -41,8 +35,7 @@ row_for <- function(values, label, group, binary = FALSE) {
              promoted = f(t1), not_promoted = f(t0), smd = sprintf("%.2f", smd(t1, t0)))
 }
 
-# True yes/no variables are shown as n (%); every other confounder is a count,
-# shown as mean (SD) -- even if it happens to take only the values 0 and 1.
+# Yes/no variables are shown as n (%); counts as mean (SD), even if only 0 and 1 occur
 binary_vars <- c("promo_before_approval", "promo_before_apply")
 
 cov_cols <- setdiff(names(an), c("jid", "D", "Y", "month", "year", "time_days"))
@@ -52,7 +45,7 @@ tab <- tab[order(match(group, c("Prior promotion",
                                 "Method of contact (events before time zero)",
                                 "Engagement (events before time zero)", "Other")))]
 
-# Season of time zero (from month), shown as four categories
+# Season of time zero
 if ("month" %in% names(an)) {
   season <- c("Winter (Dec-Feb)", "Spring (Mar-May)", "Summer (Jun-Aug)", "Fall (Sep-Nov)")[
     c(1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 1)[an$month]]
@@ -60,13 +53,12 @@ if ("month" %in% names(an)) {
     row_for(as.integer(season == s), s, "Season of time zero", binary = TRUE))))
 }
 
-# Outcome (unadjusted) last
 tab <- rbind(tab, row_for(an$Y, paste0("Order shipped within ", Y_DAYS, " days (unadjusted)"),
                           "Outcome", binary = TRUE))
 
 fwrite(tab, file.path(PAPER_DIR, "table1_sample.csv"))
 
-# ---- Word table ----------------------------------------------------------------
+# Word table
 n1 <- format(sum(an$D == 1), big.mark = ","); n0 <- format(sum(an$D == 0), big.mark = ",")
 nA <- format(nrow(an), big.mark = ",")
 ft <- as_grouped_data(as.data.frame(tab), groups = "group")

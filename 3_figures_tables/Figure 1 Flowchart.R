@@ -1,24 +1,15 @@
-# =============================================================================
-# fig1_flowchart.R
-# Figure 1: analytic sample, from the raw event log to the final sample,
-# split into promoted / not promoted.
-# Needs: output/flowchart_counts.csv     (01_clean_events.R)
-#        output/eligibility_counts.csv   (03_build_analysis_data.R)
-#        output/analysis_data.rds        (03_build_analysis_data.R)
-#        output/design_checks.rds        (03_build_analysis_data.R)
-# Writes: paper/fig1_flowchart.png, paper/fig1_flowchart_counts.csv
-# =============================================================================
+# Figure 1: flowchart from the raw event log to the analytic sample, split by promotion.
 library(data.table)
-source("00 Load Data.R")   # paths and data loaders
+source("00 Load Data.R")
 fmt_n <- function(v) format(v, big.mark = ",", scientific = FALSE, trim = TRUE)
 
 flow01 <- fread(file.path(OUT_DIR, "flowchart_counts.csv"))
 elig   <- fread(file.path(OUT_DIR, "eligibility_counts.csv"))
 an     <- get_clean("analysis", "analysis_data.rds")
 S      <- readRDS(file.path(OUT_DIR, "design_checks.rds"))$settings
-tc     <- fread(file.path(OUT_DIR, "treatment_counts.csv"))       # customers/events by treatment group
+tc     <- fread(file.path(OUT_DIR, "treatment_counts.csv"))
 
-# ---- Combine cleaning steps (01) and eligibility steps (03) ------------------
+# Combine cleaning steps and eligibility steps
 flow <- data.table(label     = c(flow01$box[1], rep("Remaining", nrow(flow01) - 1)),
                    reason    = flow01$reason,
                    records   = flow01$records,
@@ -32,7 +23,7 @@ elig_reasons <- c(
   "Full follow-up observed"        = paste0("Fewer than ", S$Y_FROM_APPROVAL,
                                             " days of follow-up before the data end"))
 for (i in 2:nrow(elig)) {
-  # after cleaning each customer has exactly one journey, so journeys = customers
+  # one journey per customer after cleaning, so journeys = customers
   flow <- rbind(flow, data.table(label = "Remaining", reason = elig_reasons[[elig$step[i]]],
                                  records = elig$events[i], customers = elig$n[i],
                                  journeys = elig$n[i]))
@@ -40,7 +31,7 @@ for (i in 2:nrow(elig)) {
 flow[nrow(flow), label := "Analytic sample"]
 flow[, `:=`(excluded = shift(customers) - customers, excluded_records = shift(records) - records,
             excluded_journeys = shift(journeys) - journeys)]
-fwrite(flow, file.path(PAPER_DIR, "fig1_flowchart_counts.csv"))             # all steps, for the appendix
+fwrite(flow, file.path(PAPER_DIR, "fig1_flowchart_counts.csv"))
 
 # Steps that excluded nobody are left out of the figure
 flow <- flow[is.na(excluded) | excluded > 0 | excluded_journeys > 0 |
@@ -48,7 +39,6 @@ flow <- flow[is.na(excluded) | excluded > 0 | excluded_journeys > 0 |
 flow[, `:=`(excluded = shift(customers) - customers, excluded_records = shift(records) - records,
             excluded_journeys = shift(journeys) - journeys)]
 
-# ---- Draw ---------------------------------------------------------------------
 k <- nrow(flow)
 png(file.path(PAPER_DIR, "fig1_flowchart.png"), width = 1700, height = 210 * (k + 1), res = 160)
 par(mar = c(0, 0, 0, 0)); plot.new(); plot.window(xlim = c(0, 1), ylim = c(-0.9, k))

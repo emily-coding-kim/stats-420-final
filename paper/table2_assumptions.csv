@@ -1,0 +1,13 @@
+assumption,requires,check,result,assessment
+Exchangeability (no unmeasured confounding),"Given the confounders, promotion is as good as random",Not testable,See sensitivity analysis,Argued (DAG)
+Positivity (overlap),Both groups exist at all confounder values,Share promoted,38.8%,Met
+Positivity (overlap),"","Propensity, 1st-99th percentile (promoted / not promoted)",0.22-0.80 / 0.20-0.65,Met
+Positivity (overlap),"",Share of propensities at the trimming limits,0.00%,Met
+Adjustment works (balance),Weighting removes measured imbalances,Max |SMD| after weighting (before),0.004 (0.206); 0 above 0.1,Met
+Models informative,Nuisance models predict better than chance,"AUC, held-out: propensity / outcome",0.609 / 0.590,Met
+Models informative,"",Log loss below a model predicting the average,"Yes, both models",Met
+Temporal order,"Confounders before treatment, treatment before outcome","Other events at exactly time zero (promotions), excluded from both","16,153 (0)",Met by design
+Complete outcome data,Every customer's outcome window is observed,Share with outcome window ending before the data end,100.0%,Met
+No early-buyer bias,Untreated group not filled with customers who bought before any promotion could arrive,Untreated who bought inside the treatment window,7.2%,Check
+Consistency,"""Promoted in the window"" is one well-defined treatment",Not testable,Promotion type not recorded,Argued
+No interference,One customer's promotion does not affect another's outcome,Not testable,Promotions are individual offers,Argued

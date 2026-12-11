@@ -1,19 +1,7 @@
-# =============================================================================
-# table2_assumptions.R
-# Table 2: checks of the assumptions DML relies on (shown before the results).
-# The E-value (sensitivity to unmeasured confounding) is reported with the
-# sensitivity analysis, not here.
-# Needs : Clean Fingerhut Data 20261210/analysis_data.rds, Clean Fingerhut Data 20261210/analysis_key.rds, Clean Fingerhut Data 20261210/design_checks.rds
-#         (03_build_analysis_data.R)
-#         Clean Fingerhut Data 20261210/dml_summary.csv, dml_overlap.csv, dml_balance.csv,
-#         dml_nuisance_performance.csv
-#         (04_estimate_effects_xgb.R)
-# Writes: paper/table2_assumptions.docx (Word) and paper/table2_assumptions.csv
-# Packages: data.table, flextable, officer
-# =============================================================================
+# Table 2: checks of the assumptions DML relies on (the E-value is in the sensitivity analysis).
 library(data.table)
 library(flextable)
-source("00 Load Data.R")   # paths and data loaders
+source("00 Load Data.R")
 
 an     <- get_clean("analysis", "analysis_data.rds")
 key    <- readRDS(file.path(OUT_DIR, "analysis_key.rds"))
@@ -23,7 +11,6 @@ over   <- fread(file.path(OUT_DIR, "dml_overlap.csv"))
 bal    <- fread(file.path(OUT_DIR, "dml_balance.csv"))
 nuis   <- fread(file.path(OUT_DIR, "dml_nuisance_performance.csv"))
 
-# ---- Values --------------------------------------------------------------------
 APPROVED_EVENTS <- c("application_web_approved", "application_phone_approved")
 ties_total <- checks$t0_ties[!event_name %in% APPROVED_EVENTS, sum(N)]   # excluding the approval itself
 ties_promo <- checks$t0_ties[event_name == "promotion_created", sum(N)]
@@ -92,7 +79,7 @@ tab <- data.table(
 )
 fwrite(tab, file.path(PAPER_DIR, "table2_assumptions.csv"))
 
-# ---- Word table ----------------------------------------------------------------
+# Word table
 ft <- flextable(as.data.frame(tab))
 ft <- set_header_labels(ft, assumption = "Assumption", requires = "What it requires",
                         check = "Check", result = "Result", assessment = "Assessment")

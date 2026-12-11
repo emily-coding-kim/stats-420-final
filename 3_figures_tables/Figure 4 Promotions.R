@@ -1,18 +1,12 @@
-# =============================================================================
-# fig4_promotions_time.R
-# Figure 4: share of active journeys promoted each day; campaign bursts marked.
-# Needs: Clean Fingerhut Data 20261210/events_clean.rds, Clean Fingerhut Data 20261210/journeys.rds   (01_clean_events.R)
-# Writes: paper/fig4_promotions_time.png, paper/fig4_burst_days.csv
-# =============================================================================
+# Figure 4: share of active journeys promoted each day, with campaign bursts marked.
 library(data.table)
-source("00 Load Data.R")   # paths and data loaders
+source("00 Load Data.R")
 PROMO           <- "promotion_created"
 BLAST_THRESHOLD <- 0.85   # a day is a burst if at least this share of active journeys is promoted
 
-ev       <- get_clean("df_clean", "events_clean.rds", copy = FALSE)   # read only
+ev       <- get_clean("df_clean", "events_clean.rds", copy = FALSE)
 journeys <- get_clean("journeys_clean", "journeys.rds")
 
-# Journeys promoted per day
 promo_daily <- unique(ev[event_name == PROMO, .(account_id, date = as.Date(event_timestamp))])[
   , .(n_promoted = .N), by = date]
 

@@ -1,0 +1,7 @@
+method,estimate,ci,interval
+Unadjusted difference,3.95,-,-
+Inverse probability weighting (IPW),3.95,3.84 to 4.09,Bootstrap (a)
+Double machine learning (DML),3.96,3.84 to 4.08,Influence function (b)
+Shipping rate if all promoted (DML),17.4%,"",""
+Shipping rate if none promoted (DML),13.4%,"",""
+Relative change (DML),+29.6%,"",""

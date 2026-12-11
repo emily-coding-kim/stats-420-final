@@ -1,13 +1,7 @@
-# =============================================================================
-# table3_results.R
-# Table 3: effect of a promotion on shipping -- naive difference, IPW, DML.
-# Needs : output/estimates.csv, output/dml_summary.csv   (04_estimate_effects_xgb.R)
-# Writes: paper/table3_results.docx (Word) and paper/table3_results.csv
-# Packages: data.table, flextable, officer
-# =============================================================================
+# Table 3: effect of a promotion on shipping (naive difference, IPW, DML).
 library(data.table)
 library(flextable)
-source("00 Load Data.R")   # paths and data loaders
+source("00 Load Data.R")
 
 est <- fread(file.path(OUT_DIR, "estimates.csv"))
 dml <- fread(file.path(OUT_DIR, "dml_summary.csv"))
@@ -15,23 +9,21 @@ an     <- get_clean("analysis", "analysis_data.rds")
 Y_DAYS <- readRDS(file.path(OUT_DIR, "design_checks.rds"))$settings$Y_FROM_APPROVAL
 z      <- qnorm(0.975)
 
-# ---- Unadjusted difference: two-sample SE, computed from the data --------------
+# Unadjusted difference with two-sample SE
 y <- an$Y; x <- an$D
 tv    <- mean(y[x == 1]) - mean(y[x == 0])
 se_tv <- sqrt(var(y[x == 1]) / sum(x == 1) + var(y[x == 0]) / sum(x == 0))
 
-# ---- IPW: SE from the saved interval (estimates.csv has no SE column) ----------
-# SE = CI width / (2 x 1.96). If the file already has an SE column, that is used.
+# IPW: SE = CI width / (2 x 1.96), since estimates.csv has no SE column
 ipw <- est[method == "IPW"]
 se_ipw <- if ("se" %in% names(ipw) && !is.na(ipw$se)) ipw$se else (ipw$ci_high - ipw$ci_low) / (2 * z)
-ci_ipw <- c(ipw$ci_low, ipw$ci_high)        # keep the interval as estimated
+ci_ipw <- c(ipw$ci_low, ipw$ci_high)
 
-# ---- DML: estimate and SE from the DML summary ---------------------------------
 dml_est <- dml$ate_pp / 100
 dml_se  <- dml$se_pp / 100
 ci_dml  <- c(dml$ci_low_pp, dml$ci_high_pp) / 100
 
-# ---- Lecture-format table (values in percentage points) -------------------------
+# Comparison table (percentage points)
 row <- function(model, e, se, ci) data.table(
   Model = model, `Treatment estimate` = 100 * e, SE = 100 * se,
   `95% CI lower` = 100 * ci[1], `95% CI upper` = 100 * ci[2], `CI width` = 100 * diff(ci))
@@ -44,7 +36,7 @@ comparison <- rbind(
 fwrite(comparison, file.path(PAPER_DIR, "table3_results.csv"))
 print(comparison)
 
-# ---- Word table -------------------------------------------------------------------
+# Word table
 ft <- flextable(as.data.frame(comparison))
 ft <- colformat_double(ft, j = 2:6, digits = 2)
 ft <- add_header_lines(ft, paste0("Table 3. Effect of a promotion on the probability that an order ships within ",

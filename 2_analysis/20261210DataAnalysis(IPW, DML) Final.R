@@ -1,34 +1,32 @@
 library(data.table)
 library(xgboost)
-source("00 Load Data.R")   # paths and data loaders
-# load in data (output of the analysis-data cleaning script)
+source("00 Load Data.R")
 analysis <- get_clean("analysis", "analysis_data.rds", copy = FALSE)
 set.seed(2026)
-######### Define primary outcome and exposure
+
+# Exposure, outcome, confounders
 X <- "D"
 Y <- "Y"
 Z <- setdiff(names(analysis), c(X, Y, "jid"))
-######### Define confounders
-
 
 x <- analysis[[X]]
 y <- analysis[[Y]]
 z <-analysis[, ..Z]
 
-### helper functions
+# Propensity scores are clipped to [TRIM, 1 - TRIM]
 TRIM <- 0.01
 clip01 <- function(p, eps = TRIM) pmin(pmax(p, eps), 1 - eps)
 
-#
 report_estimate <- function(est, ci, digits = 1) {
   f <- function(v) sprintf(paste0("%.", digits, "f%%"), 100 * unname(v))
   cat(f(est), " [ ", f(ci[1]), " , ", f(ci[2]), " ]\n", sep = "")
 }
-######## Compute TV
+
+# Naive difference in means
 TV <- mean(y[x==1]) - mean(y[x==0])
 TV
 
-########### IPW
+# IPW
 
 cv_xgb <- function(df, y, weights = NULL, ...) {
   
@@ -86,12 +84,10 @@ ci_ipw <- c(
 
 report_estimate(ATE_ipw, ci_ipw)
 
-########
-#Outcome Regression
-#
-xgb_y_xz <- cv_xgb(data.table(x = x, z), y) # Line 1
-mu1 <- pred_xgb(xgb_y_xz, data.table(x = x, z), do_x = 1, X = "x") # Line 2
-mu0 <- pred_xgb(xgb_y_xz, data.table(x = x, z), do_x = 0, X = "x") # Line 3
+# Outcome regression
+xgb_y_xz <- cv_xgb(data.table(x = x, z), y)
+mu1 <- pred_xgb(xgb_y_xz, data.table(x = x, z), do_x = 1, X = "x")
+mu0 <- pred_xgb(xgb_y_xz, data.table(x = x, z), do_x = 0, X = "x")
 
 ATE_xgb <- mean(mu1 - mu0)
 
@@ -108,10 +104,7 @@ ci_xgb <- c(
 
 report_estimate(ATE_xgb, ci_xgb)
 
-######
-#Logistic GLM
-#
-# month enters as a categorical variable, not a straight-line trend
+# Logistic GLM (month as a factor, not a linear trend)
 glm_terms <- Z
 if ("month" %in% Z) glm_terms[glm_terms == "month"] <- "factor(month)"
 fit <- glm(reformulate(c(X, glm_terms), response = Y), data = analysis, family = binomial())
@@ -134,9 +127,7 @@ ci_glm <- c(
 
 report_estimate(ATE_glm, ci_glm)
 
-## Augmented IPW
-# nuisance fits already available from regresion, IPW
-
+# AIPW, reusing the IPW and outcome regression fits
 ATE_aipw <- mean(x * (y - mu1) / pi + mu1 - ((1 - x) * (y - mu0) / (1 - pi) + mu0))
 
 ATE_aipw_boot <- c()
@@ -159,11 +150,12 @@ ci_aipw <- c(
 
 report_estimate(ATE_aipw, ci_aipw)
 
-## cross-fitted IPW
+# Cross-fitted AIPW (DML)
 cf_aipw <- function(d, X, Y, Z, K = 5) {
   n <- nrow(d)
   fld <- sample(rep(seq_len(K), length.out = n))
   sc <- pi_cf <- mu1_cf <- mu0_cf <- rep(NA_real_, n)
+  rounds <- data.table(fold = seq_len(K), nrounds_pi = NA_integer_, nrounds_mu = NA_integer_)
   for (k in seq_len(K)) {
     tst <- fld == k
     trn <- !tst
@@ -178,10 +170,13 @@ cf_aipw <- function(d, X, Y, Z, K = 5) {
     mod_mu <- cv_xgb(data.table(x = x_trn, z_trn), y_trn)
     mu1_tst <- pred_xgb(mod_mu, data.table(x = d[[X]][tst], d[tst, ..Z]), do_x = 1, X = "x")
     mu0_tst <- pred_xgb(mod_mu, data.table(x = d[[X]][tst], d[tst, ..Z]), do_x = 0, X = "x")
+    # tuned rounds are reused in the sensitivity analysis
+    rounds[k, `:=`(nrounds_pi = xgb.get.num.boosted.rounds(mod_pi),
+                   nrounds_mu = xgb.get.num.boosted.rounds(mod_mu))]
     
     x_tst <- d[[X]][tst]
     y_tst <- d[[Y]][tst]
-    pi_cf[tst] <- pi_tst; mu1_cf[tst] <- mu1_tst; mu0_cf[tst] <- mu0_tst   # keep for diagnostics
+    pi_cf[tst] <- pi_tst; mu1_cf[tst] <- mu1_tst; mu0_cf[tst] <- mu0_tst
     sc[tst] <- 
       (mu1_tst - mu0_tst) + x_tst * (y_tst - mu1_tst) / pi_tst - 
       (1 - x_tst) * (y_tst - mu0_tst) / (1 - pi_tst)
@@ -190,7 +185,8 @@ cf_aipw <- function(d, X, Y, Z, K = 5) {
     ate = mean(sc),
     sd = sqrt(var(sc) / n),
     sc = sc,
-    pi = pi_cf, mu1 = mu1_cf, mu0 = mu0_cf
+    pi = pi_cf, mu1 = mu1_cf, mu0 = mu0_cf,
+    fold = fld, rounds = rounds
   )
 }
 
@@ -199,11 +195,7 @@ dml <- cf_aipw(analysis, X, Y, Z, K = K_FOLDS)
 ci_dml <- c(dml$ate - 1.96 * dml$sd, dml$ate + 1.96 * dml$sd)
 report_estimate(dml$ate, ci_dml)
 
-
-# =============================================================================
-# SAVE RESULTS FOR THE TABLE SCRIPTS (table2_results.R, table3_assumptions.R)
-# =============================================================================
-# ---- All estimates -----------------------------------------------------------
+# Save results for the table scripts
 estimates <- data.table(
   method   = c("TV (naive)", "IPW", "Outcome regression (xgb)", "Logistic GLM",
                "AIPW", "Cross-fitted AIPW (DML)"),
@@ -211,11 +203,11 @@ estimates <- data.table(
   ci_low   = c(NA, ci_ipw[1], ci_xgb[1], ci_glm[1], ci_aipw[1], ci_dml[1]),
   ci_high  = c(NA, ci_ipw[2], ci_xgb[2], ci_glm[2], ci_aipw[2], ci_dml[2])
 )
-# Keep only the methods you report (e.g. naive, IPW, DML):
+# only the reported methods
 estimates <- estimates[method %in% c("TV (naive)", "IPW", "Cross-fitted AIPW (DML)")]
 fwrite(estimates, file.path(OUT_DIR, "estimates.csv"))
 
-# ---- DML in detail: shipping rate with / without promotion ------------------
+# DML: shipping rate with and without promotion
 psi1 <- dml$mu1 + x * (y - dml$mu1) / dml$pi
 psi0 <- dml$mu0 + (1 - x) * (y - dml$mu0) / (1 - dml$pi)
 EY1 <- mean(psi1); EY0 <- mean(psi0)
@@ -232,7 +224,7 @@ dml_summary <- data.table(
 )
 fwrite(dml_summary, file.path(OUT_DIR, "dml_summary.csv"))
 
-# ---- Overlap: propensity percentiles by group --------------------------------
+# Overlap: propensity percentiles by group
 overlap <- data.table(
   group = c("Promoted", "Not promoted"),
   p01 = c(quantile(dml$pi[x == 1], 0.01), quantile(dml$pi[x == 0], 0.01)),
@@ -241,7 +233,7 @@ overlap <- data.table(
 )
 fwrite(overlap, file.path(OUT_DIR, "dml_overlap.csv"))
 
-# ---- Balance: standardized mean differences before / after weighting ---------
+# Balance: standardized mean differences before and after weighting
 zm <- as.matrix(z)
 w  <- ifelse(x == 1, 1 / dml$pi, 1 / (1 - dml$pi))
 smd <- function(v, wts) {
@@ -259,10 +251,10 @@ balance <- data.table(
 )
 fwrite(balance, file.path(OUT_DIR, "dml_balance.csv"))
 
-# ---- How well the nuisance models predict (held-out, cross-fitted) -----------
+# Held-out performance of the nuisance models
 auc <- function(p, lab) {
   r  <- rank(p)
-  n1 <- as.numeric(sum(lab == 1)); n0 <- as.numeric(sum(lab == 0))   # numeric: avoids integer overflow
+  n1 <- as.numeric(sum(lab == 1)); n0 <- as.numeric(sum(lab == 0))   # numeric to avoid integer overflow
   (sum(r[lab == 1]) - n1 * (n1 + 1) / 2) / (n1 * n0)
 }
 logloss <- function(p, lab) {
@@ -279,9 +271,19 @@ nuisance <- data.table(
 )
 fwrite(nuisance, file.path(OUT_DIR, "dml_nuisance_performance.csv"))
 
-# ---- Per-customer predictions (for the E-value in table 3) --------------------
+# Per-customer predictions (for the E-value)
 pred <- copy(analysis)[, `:=`(pi_cf = dml$pi, mu1_cf = dml$mu1, mu0_cf = dml$mu0, psi = dml$sc)]
 saveRDS(pred, file.path(OUT_DIR, "analysis_with_predictions.rds"))
 
-cat("Saved estimates.csv, dml_summary.csv, dml_overlap.csv, dml_balance.csv,",
+# Folds and tuned xgboost rounds, reused by the sensitivity analysis
+saveRDS(data.table(jid = analysis$jid, fold = dml$fold), file.path(OUT_DIR, "dml_folds.rds"))
+dml_tuning <- copy(dml$rounds)[, `:=`(
+  objective = "binary:logistic", max_depth = 6, eta = 0.3,   # xgboost defaults
+  nrounds_pi_full = xgb.get.num.boosted.rounds(xgb_x_z),
+  nrounds_mu_full = xgb.get.num.boosted.rounds(xgb_y_xz)
+)]
+fwrite(dml_tuning, file.path(OUT_DIR, "dml_tuning.csv"))
+print(dml_tuning)
+
+cat("Saved dml_folds.rds, dml_tuning.csv, estimates.csv, dml_summary.csv, dml_overlap.csv, dml_balance.csv,",
     "dml_nuisance_performance.csv, analysis_with_predictions.rds in Clean Fingerhut Data 20261210/\n")

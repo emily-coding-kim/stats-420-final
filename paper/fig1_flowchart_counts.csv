@@ -1,0 +1,11 @@
+label,reason,records,customers,journeys,excluded,excluded_records,excluded_journeys
+Full event log,"",64911906,1665688,1735457,,,
+Remaining,"Missing customer ID, account ID or timestamp",64911906,1665688,1735457,0,0,0
+Remaining,"Duplicate events (same journey, event and timestamp)",56852984,1665688,1735457,0,8058922,0
+Remaining,Journey (account) linked to more than one customer,56833314,1665121,1735147,567,19670,310
+Remaining,Not the customer's first journey,54799993,1665121,1665121,0,2033321,70026
+Remaining,Not approved for credit,54795680,1664504,1664504,617,4313,617
+"Cleaned, approved customers (one journey each)",Promotion after order shipped,54795680,1664504,1664504,0,0,0
+Remaining,First purchase within 0 days of approval,54364520,1657748,1657748,6756,431160,6756
+Remaining,Order shipped within 0 days of approval,54364520,1657748,1657748,0,0,0
+Analytic sample,Fewer than 60 days of follow-up before the data end,53874002,1587270,1587270,70478,490518,70478

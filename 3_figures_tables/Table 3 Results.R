@@ -26,7 +26,8 @@ ci_dml  <- c(dml$ci_low_pp, dml$ci_high_pp) / 100
 # Comparison table (percentage points)
 row <- function(model, e, se, ci) data.table(
   Model = model, `Treatment estimate` = 100 * e, SE = 100 * se,
-  `95% CI lower` = 100 * ci[1], `95% CI upper` = 100 * ci[2], `CI width` = 100 * diff(ci))
+  `95% CI lower` = 100 * ci[1], `95% CI upper` = 100 * ci[2], `CI width` = 100 * diff(ci),
+  z = e / se, p = 2 * pnorm(-abs(e / se)))
 
 comparison <- rbind(
   row("Unadjusted difference", tv, se_tv, tv + c(-z, z) * se_tv),
@@ -36,9 +37,11 @@ comparison <- rbind(
 fwrite(comparison, file.path(PAPER_DIR, "table3_results.csv"))
 print(comparison)
 
-# Word table
-ft <- flextable(as.data.frame(comparison))
+# Word table (p shown as "< 0.001" when that small)
+tab_word <- copy(comparison)[, p := ifelse(p < 0.001, "< 0.001", sprintf("%.3f", p))]
+ft <- flextable(as.data.frame(tab_word))
 ft <- colformat_double(ft, j = 2:6, digits = 2)
+ft <- colformat_double(ft, j = "z", digits = 1)
 ft <- add_header_lines(ft, paste0("Table 3. Effect of a promotion on the probability that an order ships within ",
                                   Y_DAYS, " days of approval (percentage points)"))
 ft <- add_footer_lines(ft, c(
@@ -46,6 +49,7 @@ ft <- add_footer_lines(ft, c(
          " promoted). DML: ", dml$folds, "-fold cross-fitting; propensities trimmed to ", dml$trimming, "."),
   "Unadjusted: two-sample SE, 95% CI = estimate +/- 1.96 SE. DML: SE = sd(DML score) / sqrt(n), 95% CI = estimate +/- 1.96 SE.",
   "IPW: 95% CI from a bootstrap over customers with the propensity model held fixed; SE derived as CI width / 3.92.",
+  "z = estimate / SE; two-sided p-value from the normal distribution (H0: no effect).",
   paste0("Estimated shipping rate if all customers were promoted: ", sprintf("%.1f%%", dml$shipped_if_promoted_pp),
          "; if none were: ", sprintf("%.1f%%", dml$shipped_if_not_pp), " (DML)."),
   "Assumption checks are reported in Table 2."))
@@ -53,7 +57,7 @@ ft <- theme_booktabs(ft)
 ft <- padding(ft, padding.top = 2, padding.bottom = 2, part = "all")
 ft <- font(ft, fontname = "Times New Roman", part = "all")
 ft <- fontsize(ft, size = 10, part = "all")
-ft <- align(ft, j = 2:6, align = "center", part = "all")
+ft <- align(ft, j = 2:8, align = "center", part = "all")
 ft <- autofit(ft)
 save_as_docx(ft, path = file.path(PAPER_DIR, "table3_results.docx"))
 cat("Saved paper/table3_results.docx\n")
